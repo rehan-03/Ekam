@@ -2,3 +2,5 @@
 !requirements.txt
 !ekam/
 !ekam/*.py
+!ekam/templates/
+!ekam/templates/index.html

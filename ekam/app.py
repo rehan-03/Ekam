@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 import psycopg
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, render_template, request
 
 from .customer_chat import answer_customer
 from .database import discover_schema, read_database
@@ -41,6 +41,10 @@ def create_app():
     fixture_url = os.environ.get("EKAM_PRIVATE_FIXTURE_URL")
     sources = {}
     registry_lock = Lock()
+
+    @app.get("/")
+    def index():
+        return render_template("index.html")
 
     @app.get("/healthz")
     def health():

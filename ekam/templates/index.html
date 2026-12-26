@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ekam API</title>
+  <meta name="description" content="Ask questions about your PostgreSQL data with the Ekam API.">
+  <style>
+    :root {
+      font-family: system-ui, sans-serif;
+      color: #172d2a;
+      background: #f5f8f6;
+      line-height: 1.55;
+    }
+    body { margin: 0; }
+    main { max-width: 650px; margin: 0 auto; padding: clamp(2rem, 8vw, 5rem) 1.25rem 3rem; }
+    h1 { margin: 0; font-size: clamp(3rem, 10vw, 5rem); line-height: 1.05; letter-spacing: -.07em; }
+    header p { margin: 1rem 0 2.5rem; color: #425a54; font-size: 1.125rem; }
+    section {
+      background: #fff;
+      border: 1px solid #d8e4df;
+      border-radius: 12px;
+      margin-bottom: 1rem;
+      padding: 1.25rem;
+    }
+    h2 { display: flex; gap: .75rem; align-items: center; font-size: 1.05rem; margin: 0 0 .6rem; }
+    h2 span { background: #def1e8; color: #174f3e; padding: .2rem .55rem; border-radius: 5px; font-size: .8rem; }
+    p { margin: 0; }
+    pre {
+      background: #17322c;
+      color: #e7fff4;
+      padding: .85rem 1rem;
+      border-radius: 6px;
+      margin: .85rem 0 0;
+      overflow-x: auto;
+      font-size: .875rem;
+    }
+    code { font-family: ui-monospace, monospace; }
+    footer { display: flex; gap: 1.5rem; flex-wrap: wrap; margin-top: 1.6rem; }
+    a { color: #185746; text-underline-offset: .22em; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Ekam API</h1>
+      <p>Ask customer questions and get answers grounded in live PostgreSQL data.</p>
+    </header>
+    <section aria-labelledby="connect-heading">
+      <h2 id="connect-heading"><span>POST</span><code>/connect</code></h2>
+      <p>Send a read-only PostgreSQL connection URL to get a <code>source_id</code>.</p>
+      <pre><code>{
+  "db_url": "postgresql://reader@db.example.com:5432/shop"
+}</code></pre>
+    </section>
+    <section aria-labelledby="chat-heading">
+      <h2 id="chat-heading"><span>POST</span><code>/chat</code></h2>
+      <p>Send a question as JSON. Reuse the session ID for follow-ups. The response contains <code>answer</code> and <code>handoff</code>.</p>
+      <pre><code>{
+  "source_id": "your-source-id",
+  "session_id": "demo-1",
+  "message": "Is the queen mattress in stock at Whitefield?"
+}</code></pre>
+    </section>
+    <footer>
+      <a href="{{ url_for('health') }}">Health check</a>
+      <a href="https://github.com/rehan-03/Ekam">Source on GitHub</a>
+    </footer>
+  </main>
+</body>
+</html>
