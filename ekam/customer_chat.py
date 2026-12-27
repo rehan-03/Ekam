@@ -14,6 +14,7 @@ from .inventory import (
     location_matches,
     lookup_stock,
 )
+from .language import asks_for_feature, asks_for_location
 from .record_chat import answer_records
 from .service_chat import answer_service
 from .transit_chat import answer_transit
@@ -41,7 +42,8 @@ BOARDING_LOCATION = re.compile(
     re.I,
 )
 BAGGAGE = re.compile(r"\b(baggage|luggage|bags?)\b", re.I)
-HOURS = re.compile(r"\b(hours|open|opens|opening|close|closes|closing|weekly off)\b", re.I)
+HOURS = re.compile(r"\b(hours|open|opens|opening|close|closes|closing|weekly off|band|khul\w*)\b", re.I)
+PARTY = re.compile(r"\b(passengers?|travell?ers?|guests?|people|party size|headcount)\b", re.I)
 NEXT_VARIANT = re.compile(r"^\s*(?:and|what about|how about)\s+", re.I)
 CURRENCY = re.compile(r"(?<!\w)(Rs\.?|INR|USD|GBP|EUR|CAD|AUD)\s*(?=\d)|([₹$£€])\s*(?=\d)", re.I)
 LOCATION_CLAUSE = re.compile(r"\b(?:at|in|from|near)\s+(?!stock\b)([^?.!,;]+)", re.I)
@@ -91,12 +93,20 @@ def store_answer(conn, schema, message):
     for field in schema.locations.fields:
         if field.startswith("feature:"):
             label = field.removeprefix("feature:")
-            if phrase_in(label, message):
+            if asks_for_feature(label, message):
                 features.append((field, label))
     if len(features) > 1:
         raise UnresolvedInventory("Multiple store features requested")
     if features:
         field, label = features[0]
+        selected = location_matches(rows, message)
+        if selected:
+            rows = selected
+            if len(rows) == 1 and isinstance(rows[0].get(field), bool):
+                verb = "has" if rows[0][field] else "does not have"
+                return f"{rows[0]['name']} {verb} {label}."
+        elif not re.search(r"\b(which|what|list|any|where)\b", message, re.I):
+            raise UnresolvedInventory("Unidentified location")
         supported = [row for row in rows if row.get(field) is True]
         if not supported:
             if rows and all(row.get(field) is False for row in rows):
@@ -109,16 +119,21 @@ def store_answer(conn, schema, message):
     if not matches:
         raise UnresolvedInventory("Store could not be identified")
     if HOURS.search(message):
-        if len(matches) != 1 or not matches[0].get("opens") or not matches[0].get("closes"):
-            raise UnresolvedInventory("Hours could not be confirmed")
-        row = matches[0]
-        opens, closes = (time_label(row[key]) for key in ("opens", "closes"))
-        answer = f"{row['name']} opens at {opens} and closes at {closes}."
-        day = row.get("weekly_off")
-        if day and day.casefold() not in {"none", "no", "n/a"}:
-            answer += f" It is closed on {day}s."
-        return answer
+        return " ".join(location_hours(row) for row in matches)
+    if not asks_for_location(message):
+        raise UnresolvedInventory("No matching location attribute")
     return "Yes. " + "; ".join(f"{row['name']} in {row['city']}" for row in matches) + "."
+
+
+def location_hours(row):
+    if not row.get("opens") or not row.get("closes"):
+        raise UnresolvedInventory("Hours could not be confirmed")
+    opens, closes = (time_label(row[key]) for key in ("opens", "closes"))
+    answer = f"{row['name']} opens at {opens} and closes at {closes}."
+    day = row.get("weekly_off")
+    if day and day.casefold() not in {"none", "no", "n/a"}:
+        answer += f" It is closed on {day}s."
+    return answer
 
 
 def stock_question_parts(conn, schema, message):
@@ -252,6 +267,11 @@ def order_answer(conn, schema, order_id, message, today):
     if isinstance(delivered, datetime):
         delivered = delivered.date()
 
+    if PARTY.search(message) and re.search(r"\b(how many|number|count|size|kitne|kitni)\b", message, re.I):
+        count = order.get("party")
+        if type(count) is not int or count < 0:
+            raise UnresolvedInventory("Unknown party size")
+        return f"The party size on {record.lower()} {order_id} is {count}."
     if BOARDING_LOCATION.search(message):
         location = order_location_name(conn, schema, order)
         if not location:
@@ -381,14 +401,17 @@ def answer_customer(conn, schema, conversation, message, *, transit=None, servic
     if HUMAN_REQUEST.search(message):
         raise UnresolvedInventory("This request needs a person")
 
-    order = ORDER_NUMBER.search(message)
+    order = ORDER_NUMBER.search(message) or re.search(
+        r"\b([a-z]+-\d[a-z0-9-]*)\s+(?:(?:ka|ki|ke)\s+)?(?:booking|reservation|order|purchase)\b",
+        message, re.I,
+    )
     if order:
         order_id = order[1]
         answer = order_answer(conn, schema, order_id, message, date.today())
         conversation.order_id = order_id
         return answer
 
-    if calculations:
+    if calculations and not WARRANTY.search(message):
         result = answer_calculation(conn, calculations, schema.policies, message, prior_calc)
         if result is not None:
             answer, conversation.calculation = result
@@ -405,14 +428,15 @@ def answer_customer(conn, schema, conversation, message, *, transit=None, servic
         if result is not None:
             return result
 
-    transit_result = answer_transit(conn, transit, message, conversation.trip_ref)
+    transit_result = answer_transit(conn, transit, message, conversation.trip_ref, schema.policies)
     if transit_result is not None:
         answer, reference = transit_result
         if reference:
             conversation.trip_ref = reference
         return answer
 
-    if conversation.order_id and (ORDER_FOLLOW_UP.search(message) or BOARDING_LOCATION.search(message)):
+    if conversation.order_id and (ORDER_FOLLOW_UP.search(message) or BOARDING_LOCATION.search(message)
+                                  or PARTY.search(message)):
         return order_answer(conn, schema, conversation.order_id, message, date.today())
 
     other_locations = bool(OTHER_LOCATIONS.search(message))
@@ -440,7 +464,11 @@ def answer_customer(conn, schema, conversation, message, *, transit=None, servic
         conversation.stock_question = message
         conversation.stock_filters = message
         return answer
-    if phrase_in("experience zone", message) or (STORE.search(message) and not price_policy):
+    feature = schema.locations and any(
+        asks_for_feature(field.removeprefix("feature:"), message)
+        for field in schema.locations.fields if field.startswith("feature:")
+    )
+    if feature or (STORE.search(message) and not price_policy):
         return store_answer(conn, schema, message)
 
     selection = select_catalog(conn, schema, message)

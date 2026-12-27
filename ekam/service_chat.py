@@ -15,7 +15,7 @@ REFERENCE = re.compile(
     r"([a-z]*-?\d[a-z0-9-]*)\b", re.I,
 )
 VISIT = re.compile(r"\b(revisit|visit|return|coming back|come back|follow[- ]?up|appointment)\b", re.I)
-STATUS = re.compile(r"\b(status|state|progress|update|resolved|closed|scheduled)\b", re.I)
+STATUS = re.compile(r"\b(status|state|progress|update|resolved|closed|scheduled|assigned|assignment|pending)\b", re.I)
 COLLECT = re.compile(r"\b(collect(?:ed|ion|s|ions)?|pick[ -]?ups?|picked up)\b", re.I)
 FREQUENCY = re.compile(r"\b(how often|frequency|interval|how frequently|how many weeks)\b", re.I)
 TIMING = re.compile(r"\b(when|day|date|time|start|starts|next|schedule|weekday)\b", re.I)
@@ -56,7 +56,7 @@ def request_answer(conn, requests, conversation, message):
             answer += f" at {time_label(value)}"
     elif row.get("status"):
         state = str(row["status"])
-        answer = f"{label} is {state if state.isupper() else state[0].lower() + state[1:]}"
+        answer = f"The status of request {row['key']} is {state if state.isupper() else state[0].lower() + state[1:]}"
     else:
         raise UnresolvedInventory("No request status")
     conversation.request_ref = str(row["key"])

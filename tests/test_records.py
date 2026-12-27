@@ -113,6 +113,27 @@ class RecordTests(unittest.TestCase):
         self.retail.policies.rows.return_value = [{"key": "Renewal", "text": "A reservation prevents renewal."}]
         self.assertIn("No.", self.ask("Can I renew contract AR-35?"))
 
+    def test_site_aggregation_rejects_duplicate_rows(self):
+        question = "How many copies of Amber Lines are off the shelf across all sites?"
+        self.assertIn("17 copies", self.ask(question))
+        self.records.quantities.rows.return_value.append({"site": 6, "available": 7, "total": 9})
+        with self.assertRaises(UnresolvedInventory):
+            self.ask(question)
+
+    def test_scenario_is_read_only_and_never_reports_negative_seats(self):
+        event = {"key": 3, "name": "Sculpture", "maximum": 25, "used": 12}
+        self.records.events.rows.return_value = [event]
+        self.assertIn("8 places", self.ask("If five of us register for Sculpture, how many seats remain?"))
+        self.assertIn("Only 13", self.ask("After 16 people register for Sculpture, how many seats remain?"))
+        self.assertEqual(event["used"], 12)
+
+    def test_event_difference_is_independent_of_row_order(self):
+        first = {"key": 3, "name": "Sculpture", "maximum": 25, "used": 12}
+        second = {"key": 4, "name": "Sketching", "maximum": 19, "used": 11}
+        for rows in ([first, second], [second, first]):
+            self.records.events.rows.return_value = rows
+            self.assertIn("Sculpture has 5 more", self.ask("Compare seats for Sketching and Sculpture."))
+
 
 if __name__ == "__main__":
     unittest.main()

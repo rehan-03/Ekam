@@ -167,6 +167,11 @@ def order_fields(schema, table):
                                 lambda _, words: bool(words & {"status", "state", "stage"})),
         "pickup": unique_column(schema, table, TEMPORAL_TYPES,
                                 lambda _, words: bool(words & {"pickup", "collect", "collection"})),
+        "party": unique_column(schema, table, {"integer", "smallint", "bigint"},
+                               lambda _, w: bool(w & {"guest", "guests", "passenger", "passengers", "party",
+                                                      "travellers", "travelers", "headcount"})
+                               and bool(w & {"count", "size", "headcount", "passengers", "guests", "total"})
+                               and not w & {"max", "maximum", "remaining", "limit"}),
     }
     return {field: column for field, column in candidates.items() if column}
 

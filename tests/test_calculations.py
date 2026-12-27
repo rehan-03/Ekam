@@ -113,6 +113,21 @@ class DistributionTests(unittest.TestCase):
         self.assertIn("9 Mar 2028", self.ask("When is bill AC-88 due?"))
         self.assertIn("EUR 68.25", self.ask("What balance is left on it?"))
 
+    def test_percentages_have_explicit_bases(self):
+        self.assertIn("31.75%", self.ask("What percentage of bill AC-88 has been paid?"))
+        self.assertIn("68.25%", self.ask("What percentage of it is unpaid?"))
+
+    def test_compare_distinct_records_for_the_same_day(self):
+        answer = self.ask("Compare packed kg for BX-2044 and BX-2028 on 28 Feb 2028.")
+        self.assertIn("BX-2044 had 100 kg more than BX-2028", answer)
+        with self.assertRaises(UnresolvedInventory):
+            self.ask("Compare packed kg for BX-2044 and BX-2028 on 29 Feb 2028.")
+
+    def test_repeated_letter_correction_requires_a_known_metric(self):
+        self.assertIn("10.2 kg", self.ask("How much was dispatcched by BX-2028 on 2028-02-28?"))
+        with self.assertRaises(UnresolvedInventory):
+            self.ask("How much was recycled by BX-2028 on 2028-02-28?")
+
     def test_missing_duplicate_null_or_incompatible_data(self):
         for text in ("Packed by BX-2028 from 26 to 28 February 2028?",
                      "Packed by BX-2044 on 2028-02-29?",

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from .database import identifier_words
 from .relations import DATES, LABEL, project, reference, role, unique
-from .retail_schema import NUMBER_TYPES, TEXT_TYPES, Relation, unique_column
+from .retail_schema import BOOKING_WORDS, NUMBER_TYPES, TEXT_TYPES, Relation, unique_column
 
 
 TIMES = {"time with time zone", "time without time zone"}
@@ -94,7 +94,9 @@ def discover_requests(schema):
     candidates = []
     for table, key in schema.primary_keys.items():
         tokens = set(identifier_words(table.name))
-        if not tokens & {"requests", "request", "cases", "case", "tickets", "ticket", "incidents", "jobs"}:
+        if tokens & BOOKING_WORDS or not tokens & {
+            "requests", "request", "cases", "case", "tickets", "ticket", "incidents", "jobs"
+        }:
             continue
         status = column(schema, table, TEXT_TYPES, {"state", "status", "stage"}, exclude={"address", "province"})
         revisit = column(schema, table, DATES, {"revisit", "return", "followup", "visit", "appointment"},

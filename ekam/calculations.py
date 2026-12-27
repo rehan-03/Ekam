@@ -101,10 +101,13 @@ def aggregate(values, message):
 
 
 def concepts(text):
-    # Only normalize grammatical variants. The actual metric vocabulary comes from the schema.
+    # Normalize common inflections before matching against discovered measure names.
     result = set()
     for token in words(text):
         if token in UNITS:
+            continue
+        if token in {"banayi", "banai", "banaya", "banaye", "utpadan"}:
+            result.update(("gener", "produc"))
             continue
         if len(token) > 4:
             token = re.sub(r"(?:ations?|ated|ates?|ing|ed|s)$", "", token)
@@ -125,7 +128,12 @@ def select_measure(measures, text):
         if overlap:
             scored.append(((labels <= requested, overlap), metric))
     if not scored:
-        return None
+        # Correct a single accidental repeated letter only against a unique known label.
+        corrected = {word[:i] + word[i+1:] for word in requested if len(word) >= 6
+                     for i in range(1, len(word)) if word[i] == word[i-1]}
+        close = [metric for metric in measures if concepts(metric.label) & corrected
+                 and (not units or metric.unit in units)]
+        return one(close) if close else None
     best = max(score for score, _ in scored)
     return one([metric for score, metric in scored if score == best])
 
@@ -168,7 +176,15 @@ def lookup(conn, candidates, key):
 def bill_answer(conn, bills, key, message):
     bill, row = lookup(conn, [(bill, bill) for bill in bills], key)
     ref = row["key"]
-    if re.search(r"\b(outstanding|owe|left|remaining|balance|unpaid)\b", message, re.I):
+    if re.search(r"\b(percent|percentage)\b|%", message, re.I):
+        total, paid = number(row["total"]), number(row["paid"])
+        if not total or not re.search(r"\b(paid|outstanding|unpaid|remaining)\b", message, re.I):
+            raise UnresolvedInventory("Unknown percentage basis")
+        unpaid = bool(re.search(r"\b(unpaid|outstanding|remaining)\b", message, re.I))
+        numerator = difference(total, paid) if unpaid else paid
+        percent = (100 * numerator / total).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        answer = f"{percent}% of {ref} is {'outstanding' if unpaid else 'paid'}."
+    elif re.search(r"\b(outstanding|owe|left|remaining|balance|unpaid)\b", message, re.I):
         balance = difference(number(row["total"]), number(row["paid"]))
         if not row["currency"]:
             raise UnresolvedInventory("Missing billing currency")
@@ -215,17 +231,35 @@ def rate_answer(conn, subject, entity, rate, interval, message, policies):
     return answer
 
 
+def compare_readings(conn, candidates, refs, interval, message):
+    if not re.search(r"\b(more|less|fewer|difference|compare)\b", message, re.I):
+        raise UnresolvedInventory("Unclear comparison")
+    records = [lookup(conn, candidates, key) for key in refs]
+    subject, metric, rate = records[0][0]
+    if rate or metric not in subject.observations or records[1][0] != records[0][0]:
+        raise UnresolvedInventory("Cannot compare unrelated quantities")
+    results = []
+    for _, row in records:
+        values = daily_values(conn, subject, row, interval, [metric])
+        value, operation = aggregate(values, message)
+        results.append((value, str(row["key"])))
+    (low, first), (high, second) = sorted(results)
+    label = f"{operation} {metric.label}"
+    if low == high:
+        return f"Both records have the same {label} of {display(low)} {metric.unit}.", None
+    return f"For {label}, {second} had {display(high - low)} {metric.unit} more than {first}.", None
+
+
 def calculate(conn, calculations, policies, message, prior):
-    refs = {code.lstrip("#") for code in REFERENCE.findall(message)}
+    refs = list(dict.fromkeys(code.lstrip("#") for code in REFERENCE.findall(message)))
     if not refs and not (prior and FOLLOW.search(message)):
         return None
     if re.search(r"\b(forecast|predict|projected|estimated|estimate|will|median|percentile|variance)\b", message, re.I):
         return None
-    key = one(list(refs)) if refs else prior.key
     if calculations.bills and (BILL.search(message) or (
         not refs and any(prior.table == bill.table for bill in calculations.bills)
     )):
-        return bill_answer(conn, calculations.bills, key, message)
+        return bill_answer(conn, calculations.bills, one(refs) if refs else prior.key, message)
 
     parts = re.split(r"\b(?:not|minus|less|excluding)\b", REFERENCE.sub(" ", message), flags=re.I)
     pricing = re.search(r"\b(plan|tariff|rate|credit|earn|earned|charge|cost|payment)\b", message, re.I)
@@ -243,8 +277,11 @@ def calculate(conn, calculations, policies, message, prior):
         candidates.append(((subject, metric, rate), Relation(subject.entity.table, fields, kind=subject.entity.kind)))
     if not candidates:
         return None
-    (subject, metric, rate), entity = lookup(conn, candidates, key)
     interval = date_range(message)
+    if len(refs) == 2 and len(parts) == 1:
+        return compare_readings(conn, candidates, refs, interval, message)
+    key = one(refs) if refs else prior.key
+    (subject, metric, rate), entity = lookup(conn, candidates, key)
     if not refs and not interval:
         interval = prior.interval
     context = CalculationContext(subject.entity.table, entity["key"], interval)
