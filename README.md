@@ -16,6 +16,14 @@ uses English naming conventions. Ambiguous relationships or missing fields
 can prevent an answer. Service directory lookups are limited to 500 records
 per query and hand off if the result would be incomplete.
 
+For named records, the API looks for combinations of typed fields such as a
+title and creator, a start time and capacity, or a due date and renewal limit.
+It matches names in PostgreSQL before limiting results. It follows foreign
+keys for per-location counts and venues, checks lending restrictions, and
+computes remaining capacity or renewals from recorded limits and usage.
+A pending hold requires a matching policy to establish that it blocks renewal.
+Follow-ups retrieve current values using the previous record's key.
+
 ## Run locally
 
 Use Python 3.11+ and PostgreSQL. Create an empty practice database and run

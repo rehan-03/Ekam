@@ -3,12 +3,11 @@
 from dataclasses import dataclass
 
 from .database import identifier_words
+from .relations import DATES, LABEL, project, reference, role, unique
 from .retail_schema import NUMBER_TYPES, TEXT_TYPES, Relation, unique_column
 
 
-DATES = {"date", "timestamp with time zone", "timestamp without time zone"}
 TIMES = {"time with time zone", "time without time zone"}
-LABEL = {"name", "label", "title"}
 
 
 @dataclass
@@ -21,21 +20,8 @@ class ServiceSchema:
     requests: Relation | None
 
 
-def unique(options):
-    return options[0] if len(options) == 1 else None
-
-
 def column(schema, table, types, keywords, *, exclude=()):
-    return unique_column(schema, table, types, lambda _, w: bool(w & keywords) and not w.intersection(exclude))
-
-
-def project(table, **fields):
-    return Relation(table, {role: name for role, name in fields.items() if name})
-
-
-def reference(schema, table, target):
-    if target:
-        return unique([fk for fk in schema.foreign_keys.get(table, ()) if fk.target == target.table])
+    return role(schema, table, types, keywords, avoid=exclude)
 
 
 def discover_materials(schema, sites):

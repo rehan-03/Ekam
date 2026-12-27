@@ -7,6 +7,7 @@ from math import isfinite
 from .catalog import money, phrase_in, terms
 from .display import date_label, time_label
 from .inventory import UnresolvedInventory, location_matches
+from .relations import bounded, one
 
 
 REFERENCE = re.compile(
@@ -23,21 +24,6 @@ LOWEST = re.compile(r"\b(cheapest|least|lowest|minimum|most affordable)\b", re.I
 DROPOFF = re.compile(r"\b(drop[ -]?off|take|bring|leave)\b", re.I)
 CURBSIDE = re.compile(r"\b(curbside|kerbside|roadside)\b", re.I)
 DISPOSAL = re.compile(r"\b(bins?|containers?|dispose|disposal|sort|recycle|discard|throw away|prepare)\b", re.I)
-
-
-def one(rows):
-    if len(rows) != 1:
-        raise UnresolvedInventory("Expected one matching record")
-    return rows[0]
-
-
-def bounded(relation, conn, where=None):
-    if not relation:
-        raise UnresolvedInventory("Missing service data")
-    rows = relation.rows(conn, where=where, limit=501)
-    if len(rows) > 500:
-        raise UnresolvedInventory("Incomplete result set")
-    return rows
 
 
 def request_answer(conn, requests, conversation, message):

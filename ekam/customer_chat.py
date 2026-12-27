@@ -13,6 +13,7 @@ from .inventory import (
     location_matches,
     lookup_stock,
 )
+from .record_chat import answer_records
 from .service_chat import answer_service
 from .transit_chat import answer_transit
 
@@ -31,7 +32,7 @@ ORDER_FOLLOW_UP = re.compile(
     r"\b(cancel|what did i order|items|return|warr[ae]nty|status|pick it up|pickup|collection)\b", re.I,
 )
 STORE = re.compile(
-    r"\b(stores?|branches?|outlets?|depots?|pickup (?:points?|locations?)|"
+    r"\b(stores?|branch(?:es)?|outlets?|depots?|pickup (?:points?|locations?)|"
     r"terminals?|stations?|stops?|ports?|docks?)\b", re.I,
 )
 BOARDING_LOCATION = re.compile(
@@ -372,7 +373,8 @@ def price_policy_answer(conn, schema, selection, message, currency):
     )
 
 
-def answer_customer(conn, schema, conversation, message, *, transit=None, services=None):
+def answer_customer(conn, schema, conversation, message, *, transit=None, services=None, records=None):
+    previous, conversation.record = conversation.record, None
     if HUMAN_REQUEST.search(message):
         raise UnresolvedInventory("This request needs a person")
 
@@ -382,6 +384,12 @@ def answer_customer(conn, schema, conversation, message, *, transit=None, servic
         answer = order_answer(conn, schema, order_id, message, date.today())
         conversation.order_id = order_id
         return answer
+
+    if records:
+        result = answer_records(conn, records, schema.policies, message, previous)
+        if result is not None:
+            answer, conversation.record = result
+            return answer
 
     if services:
         result = answer_service(conn, services, schema.policies, conversation, message)

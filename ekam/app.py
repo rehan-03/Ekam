@@ -12,6 +12,7 @@ from .customer_chat import answer_customer
 from .database import discover_schema, read_database
 from .inventory import UnresolvedInventory
 from .postgres_target import InvalidDatabaseTarget
+from .record_schema import Records, discover_records
 from .retail_schema import RetailSchema, discover_retail
 from .service_schema import ServiceSchema, discover_services
 from .transit_schema import TransitSchema, discover_transit
@@ -28,6 +29,7 @@ class Conversation:
     trip_ref: str | None = None
     request_ref: str | None = None
     schedule: tuple[object, str] | None = None
+    record: tuple[str, object, object] | None = None
     lock: Lock = field(default_factory=Lock)
 
 
@@ -38,6 +40,7 @@ class Source:
     public_only: bool
     transit: TransitSchema | None
     services: ServiceSchema
+    records: Records
     conversations: dict[str, Conversation] = field(default_factory=dict)
 
 
@@ -80,8 +83,9 @@ def create_app():
         discovered = discover_retail(schema)
         transit = discover_transit(schema, discovered.locations)
         services = discover_services(schema, discovered.locations)
+        records = discover_records(schema, discovered.locations)
         with registry_lock:
-            sources[source_id] = Source(db_url, discovered, source_public_only, transit, services)
+            sources[source_id] = Source(db_url, discovered, source_public_only, transit, services, records)
         return jsonify(source_id=source_id)
 
     @app.post("/chat")
@@ -102,7 +106,7 @@ def create_app():
                 with read_database(source.db_url, public_only=source.public_only) as conn:
                     answer = answer_customer(
                         conn, source.schema, conversation, body["message"],
-                        transit=source.transit, services=source.services,
+                        transit=source.transit, services=source.services, records=source.records,
                     )
             except (psycopg.Error, UnresolvedInventory, InvalidDatabaseTarget):
                 return jsonify(answer=HANDOFF, handoff=True)

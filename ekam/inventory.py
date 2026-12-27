@@ -8,7 +8,7 @@ from .database import ForeignKey, Table, booking_permissions, booking_state
 
 STOCK_REQUEST = re.compile(r"\b(stock|available|availability|in\s+inventory)\b", re.I)
 OTHER_LOCATIONS = re.compile(
-    r"\b(other|elsewhere|anywhere else|where else)\b.*\b(stores?|branches?|locations?)\b"
+    r"\b(other|elsewhere|anywhere else|where else)\b.*\b(stores?|branch(?:es)?|locations?)\b"
     r"|\b(anywhere else|where else|elsewhere)\b",
     re.I,
 )
