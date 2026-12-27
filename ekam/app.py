@@ -60,7 +60,8 @@ def respond(source, conversation, message):
         return None
     # Preserve the richer deterministic answers for recognized specialist schemas.
     specialist = any((source.schema.inventory, source.transit, source.services.schedules,
-                      source.records.quantities, source.calculations.subjects))
+                      source.records.quantities,
+                      any(s.daily for s in source.calculations.subjects or ())))
     if source.planner and not specialist:
         answer = ask_model(source, conversation, message, deadline)
         if answer:
