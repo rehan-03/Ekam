@@ -66,7 +66,7 @@ class Relation:
     price_period: str | None = None
     kind: str | None = None
 
-    def rows(self, conn, *, where=None, mentioned=None, limit=501):
+    def rows(self, conn, *, where=None, mentioned=None, between=None, limit=501):
         query = sql.SQL("SELECT {} FROM {}").format(
             sql.SQL(", ").join(
                 sql.SQL("{} AS {}").format(sql.Identifier(column), sql.Identifier(field))
@@ -88,6 +88,11 @@ class Relation:
                     lower({}::text), '[^[:alnum:]]+', ' ', 'g')), '') || ' ') > 0
             """).format(sql.Identifier(self.fields[field]))
             params.append(" " + " ".join(words(message)) + " ")
+        if between:
+            field, start, end = between
+            query += sql.SQL(" AND " if where or mentioned else " WHERE ")
+            query += sql.SQL("{} BETWEEN %s AND %s").format(sql.Identifier(self.fields[field]))
+            params.extend((start, end))
         with conn.cursor(row_factory=dict_row) as cur:
             cur.execute(query + sql.SQL(" LIMIT %s"), (*params, limit))
             return cur.fetchall()

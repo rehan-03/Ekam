@@ -1,6 +1,7 @@
 from datetime import date, datetime, timedelta
 import re
 
+from .calculations import answer_calculation
 from .catalog import active, catalogue_answer, money, phrase_in, select_catalog, variant_name, variant_price
 from .database import identifier_words
 from .display import date_label, time_label
@@ -373,8 +374,10 @@ def price_policy_answer(conn, schema, selection, message, currency):
     )
 
 
-def answer_customer(conn, schema, conversation, message, *, transit=None, services=None, records=None):
+def answer_customer(conn, schema, conversation, message, *, transit=None, services=None, records=None,
+                    calculations=None):
     previous, conversation.record = conversation.record, None
+    prior_calc, conversation.calculation = conversation.calculation, None
     if HUMAN_REQUEST.search(message):
         raise UnresolvedInventory("This request needs a person")
 
@@ -384,6 +387,12 @@ def answer_customer(conn, schema, conversation, message, *, transit=None, servic
         answer = order_answer(conn, schema, order_id, message, date.today())
         conversation.order_id = order_id
         return answer
+
+    if calculations:
+        result = answer_calculation(conn, calculations, schema.policies, message, prior_calc)
+        if result is not None:
+            answer, conversation.calculation = result
+            return answer
 
     if records:
         result = answer_records(conn, records, schema.policies, message, previous)

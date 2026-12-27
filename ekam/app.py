@@ -8,6 +8,8 @@ from uuid import uuid4
 import psycopg
 from flask import Flask, jsonify, render_template, request
 
+from .calculation_schema import Calculations, discover_calculations
+from .calculations import CalculationContext
 from .customer_chat import answer_customer
 from .database import discover_schema, read_database
 from .inventory import UnresolvedInventory
@@ -30,6 +32,7 @@ class Conversation:
     request_ref: str | None = None
     schedule: tuple[object, str] | None = None
     record: tuple[str, object, object] | None = None
+    calculation: CalculationContext | None = None
     lock: Lock = field(default_factory=Lock)
 
 
@@ -41,6 +44,7 @@ class Source:
     transit: TransitSchema | None
     services: ServiceSchema
     records: Records
+    calculations: Calculations
     conversations: dict[str, Conversation] = field(default_factory=dict)
 
 
@@ -84,8 +88,9 @@ def create_app():
         transit = discover_transit(schema, discovered.locations)
         services = discover_services(schema, discovered.locations)
         records = discover_records(schema, discovered.locations)
+        calculations = discover_calculations(schema)
         with registry_lock:
-            sources[source_id] = Source(db_url, discovered, source_public_only, transit, services, records)
+            sources[source_id] = Source(db_url, discovered, source_public_only, transit, services, records, calculations)
         return jsonify(source_id=source_id)
 
     @app.post("/chat")
@@ -107,6 +112,7 @@ def create_app():
                     answer = answer_customer(
                         conn, source.schema, conversation, body["message"],
                         transit=source.transit, services=source.services, records=source.records,
+                        calculations=source.calculations,
                     )
             except (psycopg.Error, UnresolvedInventory, InvalidDatabaseTarget):
                 return jsonify(answer=HANDOFF, handoff=True)

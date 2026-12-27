@@ -24,6 +24,15 @@ computes remaining capacity or renewals from recorded limits and usage.
 A pending hold requires a matching policy to establish that it blocks renewal.
 Follow-ups retrieve current values using the previous record's key.
 
+The calculation engine discovers units in numeric column names, daily readings
+linked by foreign keys, rate plans, and invoice balances. Ask about a record
+using an alphanumeric code or a numeric key prefixed with #. Dated queries
+accept ISO dates and English day-month-year dates. Totals, averages, minima,
+maxima and differences require one non-null reading per day for the selected
+metric over an inclusive range of up to 366 days. A calculated charge or
+credit requires compatible units and a policy describing multiplication by
+a unit rate. Ambiguous or unsupported calculations get a handoff.
+
 ## Run locally
 
 Use Python 3.11+ and PostgreSQL. Create an empty practice database and run
@@ -65,3 +74,6 @@ python tests/practice_eval.py --base-url $base --db-url $readerUrl --examples 'C
 
 For the stock integration tests, set `EKAM_TEST_DB_URL` to `$readerUrl` and run
 `python -m unittest discover -s tests -v`.
+For the calculation integration tests, set `EKAM_CALC_TEST_DB_URL` to a separate
+empty test database with permission to create a schema. Those tests create
+distribution tables in a transaction and roll it back when they finish.
