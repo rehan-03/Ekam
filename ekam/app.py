@@ -2,6 +2,7 @@ from dataclasses import dataclass, field
 from hmac import compare_digest
 import os
 from threading import Lock
+from time import monotonic
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -13,6 +14,8 @@ from .calculations import CalculationContext
 from .customer_chat import answer_customer
 from .database import discover_schema, read_database
 from .inventory import UnresolvedInventory
+from .hybrid import ACTION, ask_model, configure
+from .query_plan import Catalogue
 from .postgres_target import InvalidDatabaseTarget
 from .record_schema import Records, discover_records
 from .retail_schema import RetailSchema, discover_retail
@@ -25,6 +28,7 @@ HANDOFF = "A team member will help you with this."
 
 @dataclass
 class Conversation:
+    last_subject: str | None = None
     stock_question: str | None = None
     stock_filters: str | None = None
     order_id: str | None = None
@@ -46,6 +50,35 @@ class Source:
     records: Records
     calculations: Calculations
     conversations: dict[str, Conversation] = field(default_factory=dict)
+    model: str = ""
+    planner: Catalogue | None = None
+
+
+def respond(source, conversation, message):
+    deadline = monotonic() + 18
+    if source.planner and ACTION.search(message):
+        return None
+    # Preserve the richer deterministic answers for recognized specialist schemas.
+    specialist = any((source.schema.inventory, source.transit, source.services.schedules,
+                      source.records.quantities, source.calculations.subjects))
+    if source.planner and not specialist:
+        answer = ask_model(source, conversation, message, deadline)
+        if answer:
+            return answer
+    try:
+        with read_database(source.db_url, public_only=source.public_only) as conn:
+            answer = answer_customer(
+                conn, source.schema, conversation, message,
+                transit=source.transit, services=source.services, records=source.records,
+                calculations=source.calculations,
+            )
+        if source.planner and len(message) <= 600:
+            conversation.last_subject = message
+        return answer
+    except UnresolvedInventory:
+        if source.planner and specialist:
+            return ask_model(source, conversation, message, deadline, supplementary=True)
+        return None
 
 
 def create_app():
@@ -89,8 +122,10 @@ def create_app():
         services = discover_services(schema, discovered.locations)
         records = discover_records(schema, discovered.locations)
         calculations = discover_calculations(schema)
+        source = Source(db_url, discovered, source_public_only, transit, services, records, calculations)
+        configure(source, schema)
         with registry_lock:
-            sources[source_id] = Source(db_url, discovered, source_public_only, transit, services, records, calculations)
+            sources[source_id] = source
         return jsonify(source_id=source_id)
 
     @app.post("/chat")
@@ -108,15 +143,10 @@ def create_app():
             conversation = source.conversations.setdefault(body["session_id"], Conversation())
         with conversation.lock:
             try:
-                with read_database(source.db_url, public_only=source.public_only) as conn:
-                    answer = answer_customer(
-                        conn, source.schema, conversation, body["message"],
-                        transit=source.transit, services=source.services, records=source.records,
-                        calculations=source.calculations,
-                    )
+                answer = respond(source, conversation, body["message"])
             except (psycopg.Error, UnresolvedInventory, InvalidDatabaseTarget):
                 return jsonify(answer=HANDOFF, handoff=True)
-            if len(answer) > 1000:
+            if not answer or len(answer) > 1000:
                 return jsonify(answer=HANDOFF, handoff=True)
             return jsonify(answer=answer, handoff=False)
 

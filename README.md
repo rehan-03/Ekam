@@ -33,6 +33,39 @@ metric over an inclusive range of up to 366 days. A calculated charge or
 credit requires compatible units and a policy describing multiplication by
 a unit rate. Ambiguous or unsupported calculations get a handoff.
 
+## Optional hybrid planner
+
+Run Ollama on the API host with an installed local instruction model. In the
+PowerShell session that starts Flask, set the model name before connecting.
+
+```powershell
+$env:EKAM_AI_MODEL = 'qwen2.5:3b'
+```
+
+Leave this variable unset to use the original engine alone. The local model
+must be available at 127.0.0.1 port 11434 in the API's network namespace.
+The Docker image does not bundle model weights. A remote deployment will
+need its own inference service. EKAM_OLLAMA_GPU_LAYERS optionally overrides
+Ollama's automatic GPU selection.
+
+For unfamiliar schemas the model chooses fields from a menu built from
+PostgreSQL metadata. The planner matches record labels, limits joins to
+foreign keys and compiles a restricted set of typed operations to SQL.
+Only the application generates SQL and formats results. The model sees the
+question, relevant prior question, field names and short policy topics.
+No database credentials or SQL result rows go to the model. Questions
+and topics can contain sensitive text. Use a local model and restrict the
+database role to customer-facing data. Field filtering cannot enforce
+application-specific access permissions.
+
+The original engine handles recognized specialist schemas first and serves
+as fallback when a general plan is rejected or the model is unavailable.
+Requests for human help bypass model inference. Model calls have a 14-second
+socket timeout. Concurrent requests can queue on the inference host.
+Ambiguous joins, missing keys, unsupported calculations and larger schemas
+can cause handoffs. The planner currently limits discovery for model prompts
+to 120 candidate fields, 22 label-bearing relations and five policy tables.
+
 ## Run locally
 
 Use Python 3.11+ and PostgreSQL. Create an empty practice database and run
