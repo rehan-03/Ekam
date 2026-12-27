@@ -107,11 +107,11 @@ def phrase_in(value, question):
     return bool(phrase) and f" {phrase} " in f" {' '.join(words(question))} "
 
 
-def find_label(options, question):
-    tokens = set(words(question)) - GENERIC_WORDS
+def find_label(options, question, *, generic_words=GENERIC_WORDS):
+    tokens = set(words(question)) - generic_words
     matches = []
     for key, label in options:
-        label_tokens = set(words(label)) - GENERIC_WORDS
+        label_tokens = set(words(label)) - generic_words
         overlap = len(tokens & label_tokens)
         if overlap:
             matches.append(((phrase_in(label, question), overlap), key))
@@ -121,6 +121,21 @@ def find_label(options, question):
         if len(winners) == 1:
             return winners[0]
     return None
+
+
+def location_matches(rows, message):
+    location_words = GENERIC_WORDS | {
+        "terminal", "terminals", "station", "stations", "port", "ports",
+        "dock", "docks", "stop", "stops", "wharf", "wharves",
+    }
+    by_name = find_label(
+        ((i, row["name"]) for i, row in enumerate(rows)), message, generic_words=location_words,
+    )
+    if by_name is not None:
+        return [rows[by_name]]
+    cities = {row["city"] for row in rows if row.get("city")}
+    match = find_label(((city, city) for city in cities), message)
+    return [row for row in rows if match and row.get("city") == match]
 
 
 def lookup_product(conn, inventory, question):

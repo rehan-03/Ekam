@@ -13,6 +13,7 @@ from .database import discover_schema, read_database
 from .inventory import UnresolvedInventory
 from .postgres_target import InvalidDatabaseTarget
 from .retail_schema import RetailSchema, discover_retail
+from .transit_schema import TransitSchema, discover_transit
 
 
 HANDOFF = "A team member will help you with this."
@@ -23,6 +24,7 @@ class Conversation:
     stock_question: str | None = None
     stock_filters: str | None = None
     order_id: str | None = None
+    trip_ref: str | None = None
     lock: Lock = field(default_factory=Lock)
 
 
@@ -31,6 +33,7 @@ class Source:
     db_url: str = field(repr=False)
     schema: RetailSchema
     public_only: bool
+    transit: TransitSchema | None
     conversations: dict[str, Conversation] = field(default_factory=dict)
 
 
@@ -71,8 +74,9 @@ def create_app():
             return jsonify(error="Could not read the PostgreSQL schema."), 502
         source_id = uuid4().hex
         discovered = discover_retail(schema)
+        transit = discover_transit(schema, discovered.locations)
         with registry_lock:
-            sources[source_id] = Source(db_url, discovered, source_public_only)
+            sources[source_id] = Source(db_url, discovered, source_public_only, transit)
         return jsonify(source_id=source_id)
 
     @app.post("/chat")
@@ -91,7 +95,7 @@ def create_app():
         with conversation.lock:
             try:
                 with read_database(source.db_url, public_only=source.public_only) as conn:
-                    answer = answer_customer(conn, source.schema, conversation, body["message"])
+                    answer = answer_customer(conn, source.schema, conversation, body["message"], transit=source.transit)
             except (psycopg.Error, UnresolvedInventory, InvalidDatabaseTarget):
                 return jsonify(answer=HANDOFF, handoff=True)
             if len(answer) > 1000:

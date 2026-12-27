@@ -2,15 +2,18 @@ from datetime import date, datetime, timedelta
 import re
 
 from .catalog import active, catalogue_answer, money, phrase_in, select_catalog, variant_name, variant_price
+from .database import identifier_words
+from .display import date_label, time_label
 from .inventory import (
     NotBookable,
     OTHER_LOCATIONS,
     STOCK_REQUEST,
     UnresolvedInventory,
     answer_inventory,
-    find_label,
+    location_matches,
     lookup_stock,
 )
+from .transit_chat import answer_transit
 
 
 ORDER_NUMBER = re.compile(
@@ -26,7 +29,15 @@ HUMAN_REQUEST = re.compile(
 ORDER_FOLLOW_UP = re.compile(
     r"\b(cancel|what did i order|items|return|warr[ae]nty|status|pick it up|pickup|collection)\b", re.I,
 )
-STORE = re.compile(r"\b(stores?|branches?|outlets?|depots?|pickup (?:points?|locations?))\b", re.I)
+STORE = re.compile(
+    r"\b(stores?|branches?|outlets?|depots?|pickup (?:points?|locations?)|"
+    r"terminals?|stations?|stops?|ports?|docks?)\b", re.I,
+)
+BOARDING_LOCATION = re.compile(
+    r"\bwhere\b.*\b(?:board|embark)\b|\b(?:boarding|embarkation) (?:point|location|terminal)\b",
+    re.I,
+)
+BAGGAGE = re.compile(r"\b(baggage|luggage|bags?)\b", re.I)
 HOURS = re.compile(r"\b(hours|open|opens|opening|close|closes|closing|weekly off)\b", re.I)
 NEXT_VARIANT = re.compile(r"^\s*(?:and|what about|how about)\s+", re.I)
 CURRENCY = re.compile(r"(?<!\w)(Rs\.?|INR|USD|GBP|EUR|CAD|AUD)\s*(?=\d)|([₹$£€])\s*(?=\d)", re.I)
@@ -65,23 +76,6 @@ def currency_for(conn, schema, variants=()):
             unit = (match[1] or match[2]).rstrip(".")
             found.add("Rs" if unit.casefold() in {"rs", "inr", "₹"} else unit.upper())
     return next(iter(found)) if len(found) == 1 else ""
-
-
-def date_label(value):
-    return f"{value.day} {value:%b %Y}"
-
-
-def time_label(value):
-    return value.strftime("%I:%M %p").lstrip("0").replace(":00 ", " ")
-
-
-def location_matches(rows, message):
-    by_name = find_label(((i, row["name"]) for i, row in enumerate(rows)), message)
-    if by_name is not None:
-        return [rows[by_name]]
-    cities = {row["city"] for row in rows if row.get("city")}
-    match = find_label(((city, city) for city in cities), message)
-    return [row for row in rows if match and row.get("city") == match]
 
 
 def store_answer(conn, schema, message):
@@ -233,6 +227,13 @@ def order_rows(conn, schema, order_id):
     return results
 
 
+def order_location_name(conn, schema, order):
+    if not schema.order_location or order.get("location") is None:
+        return None
+    matches = schema.locations.rows(conn, where=("order_key", order["location"]), limit=2)
+    return matches[0]["name"] if len(matches) == 1 else None
+
+
 def order_answer(conn, schema, order_id, message, today):
     if not schema.orders:
         raise UnresolvedInventory("Orders table not recognized")
@@ -247,6 +248,12 @@ def order_answer(conn, schema, order_id, message, today):
     delivered = order.get("delivered")
     if isinstance(delivered, datetime):
         delivered = delivered.date()
+
+    if BOARDING_LOCATION.search(message):
+        location = order_location_name(conn, schema, order)
+        if not location:
+            raise UnresolvedInventory("The boarding location could not be confirmed")
+        return f"Boarding location for {record.lower()} {order_id}: {location}."
 
     if re.search(r"\bcancel\b", message, re.I):
         policy = policy_text(conn, schema, "cancellation", "cancel")
@@ -308,11 +315,13 @@ def order_answer(conn, schema, order_id, message, today):
         answer += f" Delivered on {date_label(delivered)}."
     elif order.get("promised"):
         answer += f" Promised delivery is {date_label(order['promised'])}."
-    if schema.order_location and order.get("location") is not None:
-        matches = schema.locations.rows(conn, where=("order_key", order["location"]), limit=2)
-        if len(matches) == 1:
-            label = "Pickup location" if pickup or record == "Booking" else "Order store"
-            answer += f" {label}: {matches[0]['name']}."
+    location = order_location_name(conn, schema, order)
+    if location:
+        tokens = set(identifier_words(schema.order_location.column))
+        label = "Pickup location" if pickup or record == "Booking" else "Order store"
+        if tokens & {"board", "boarding", "embark", "embarkation"}:
+            label = "Boarding location"
+        answer += f" {label}: {location}."
     return answer
 
 
@@ -362,16 +371,26 @@ def price_policy_answer(conn, schema, selection, message, currency):
     )
 
 
-def answer_customer(conn, schema, conversation, message):
+def answer_customer(conn, schema, conversation, message, *, transit=None):
     if HUMAN_REQUEST.search(message):
         raise UnresolvedInventory("This request needs a person")
 
     order = ORDER_NUMBER.search(message)
-    if order or (conversation.order_id and ORDER_FOLLOW_UP.search(message)):
-        order_id = order[1] if order else conversation.order_id
+    if order:
+        order_id = order[1]
         answer = order_answer(conn, schema, order_id, message, date.today())
         conversation.order_id = order_id
         return answer
+
+    transit_result = answer_transit(conn, transit, message, conversation.trip_ref)
+    if transit_result is not None:
+        answer, reference = transit_result
+        if reference:
+            conversation.trip_ref = reference
+        return answer
+
+    if conversation.order_id and (ORDER_FOLLOW_UP.search(message) or BOARDING_LOCATION.search(message)):
+        return order_answer(conn, schema, conversation.order_id, message, date.today())
 
     other_locations = bool(OTHER_LOCATIONS.search(message))
     variant_follow_up = bool(conversation.stock_question and NEXT_VARIANT.search(message))
@@ -389,6 +408,8 @@ def answer_customer(conn, schema, conversation, message):
         return deposit_answer(conn, schema, message)
     if re.search(r"\bcancel(?:lation)?\b", message, re.I):
         return policy_text(conn, schema, "cancellation", "cancel")
+    if transit and BAGGAGE.search(message):
+        return policy_text(conn, schema, "baggage", "luggage", "bag")
     stock_question = STOCK_REQUEST.search(message) or BOOKABILITY_QUERY.search(message)
     price_policy = bool(re.search(r"\b(emi|delivery charges|shipping charges)\b", message, re.I))
     if stock_question and not price_policy:

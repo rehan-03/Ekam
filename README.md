@@ -2,8 +2,8 @@
 
 `/connect` discovers readable PostgreSQL tables, typed columns, and keys.
 `/chat` uses column names, types, and relationships to recognize common
-retail and rental schemas. It queries live stock, catalog prices and variants,
-locations, order and booking details, warranties, and policies. Explicit
+retail, rental, and transport schemas. It queries live stock, prices,
+locations, orders, bookings, schedules, capacity, fares, and policies. Explicit
 booking requests require a confirmed booking permission as well as stock.
 Follow-ups are scoped to the database and session. Unsupported or unresolved
 requests get a handoff.
