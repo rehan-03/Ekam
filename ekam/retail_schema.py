@@ -26,7 +26,8 @@ VARIANT = {
 }
 LOCATION = {
     "name": ("store_name", "branch_name", "location_name", "outlet_name",
-             "terminal_name", "station_name", "stop_name", "port_name", "name"),
+             "terminal_name", "station_name", "stop_name", "port_name",
+             "facility_name", "site_name", "depot_name", "name"),
     "city": ("city", "town", "municipality"),
     "opens": ("opens_at", "opening_time", "open_time"),
     "closes": ("closes_at", "closing_time", "close_time"),

@@ -124,10 +124,22 @@ def find_label(options, question, *, generic_words=GENERIC_WORDS):
 
 
 def location_matches(rows, message):
+    # Resolve explicit geographic constraints before fuzzy name overlap.
+    named = [row for row in rows if phrase_in(row["name"], message)]
+    cities = {row["city"] for row in rows if row.get("city") and phrase_in(row["city"], message)}
+    if cities:
+        return [row for row in (named or rows) if row.get("city") in cities]
+    if named:
+        return named
     location_words = GENERIC_WORDS | {
         "terminal", "terminals", "station", "stations", "port", "ports",
         "dock", "docks", "stop", "stops", "wharf", "wharves",
+        "depot", "depots", "centre", "center", "facility", "site", "hub",
     }
+    # Use the destination itself, not generic words preceding "in <town>".
+    clause = re.search(r"\bin\s+(?!stock\b)([^?.!,;]+)\s*[?.!]*$", message, re.I)
+    if clause:
+        message = clause[1]
     by_name = find_label(
         ((i, row["name"]) for i, row in enumerate(rows)), message, generic_words=location_words,
     )

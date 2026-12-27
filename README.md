@@ -2,11 +2,19 @@
 
 `/connect` discovers readable PostgreSQL tables, typed columns, and keys.
 `/chat` uses column names, types, and relationships to recognize common
-retail, rental, and transport schemas. It queries live stock, prices,
-locations, orders, bookings, schedules, capacity, fares, and policies. Explicit
+retail, rental, transport, and municipal service schemas. It queries live stock,
+prices, locations, orders, bookings, schedules, capacity, fares, and policies. Explicit
 booking requests require a confirmed booking permission as well as stock.
 Follow-ups are scoped to the database and session. Unsupported or unresolved
 requests get a handoff.
+
+For municipal services, the API uses foreign keys to link collection schedules
+to areas and fees to both materials and sites. It compares fees only when the
+currency and billing unit agree. It can also look up handling instructions,
+curbside eligibility, service request status, and scheduled visits. Discovery
+uses English naming conventions. Ambiguous relationships or missing fields
+can prevent an answer. Service directory lookups are limited to 500 records
+per query and hand off if the result would be incomplete.
 
 ## Run locally
 

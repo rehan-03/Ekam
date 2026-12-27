@@ -13,6 +13,7 @@ from .inventory import (
     location_matches,
     lookup_stock,
 )
+from .service_chat import answer_service
 from .transit_chat import answer_transit
 
 
@@ -371,7 +372,7 @@ def price_policy_answer(conn, schema, selection, message, currency):
     )
 
 
-def answer_customer(conn, schema, conversation, message, *, transit=None):
+def answer_customer(conn, schema, conversation, message, *, transit=None, services=None):
     if HUMAN_REQUEST.search(message):
         raise UnresolvedInventory("This request needs a person")
 
@@ -381,6 +382,11 @@ def answer_customer(conn, schema, conversation, message, *, transit=None):
         answer = order_answer(conn, schema, order_id, message, date.today())
         conversation.order_id = order_id
         return answer
+
+    if services:
+        result = answer_service(conn, services, schema.policies, conversation, message)
+        if result is not None:
+            return result
 
     transit_result = answer_transit(conn, transit, message, conversation.trip_ref)
     if transit_result is not None:

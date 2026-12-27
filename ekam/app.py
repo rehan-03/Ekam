@@ -13,6 +13,7 @@ from .database import discover_schema, read_database
 from .inventory import UnresolvedInventory
 from .postgres_target import InvalidDatabaseTarget
 from .retail_schema import RetailSchema, discover_retail
+from .service_schema import ServiceSchema, discover_services
 from .transit_schema import TransitSchema, discover_transit
 
 
@@ -25,6 +26,8 @@ class Conversation:
     stock_filters: str | None = None
     order_id: str | None = None
     trip_ref: str | None = None
+    request_ref: str | None = None
+    schedule: tuple[object, str] | None = None
     lock: Lock = field(default_factory=Lock)
 
 
@@ -34,6 +37,7 @@ class Source:
     schema: RetailSchema
     public_only: bool
     transit: TransitSchema | None
+    services: ServiceSchema
     conversations: dict[str, Conversation] = field(default_factory=dict)
 
 
@@ -75,8 +79,9 @@ def create_app():
         source_id = uuid4().hex
         discovered = discover_retail(schema)
         transit = discover_transit(schema, discovered.locations)
+        services = discover_services(schema, discovered.locations)
         with registry_lock:
-            sources[source_id] = Source(db_url, discovered, source_public_only, transit)
+            sources[source_id] = Source(db_url, discovered, source_public_only, transit, services)
         return jsonify(source_id=source_id)
 
     @app.post("/chat")
@@ -95,7 +100,10 @@ def create_app():
         with conversation.lock:
             try:
                 with read_database(source.db_url, public_only=source.public_only) as conn:
-                    answer = answer_customer(conn, source.schema, conversation, body["message"], transit=source.transit)
+                    answer = answer_customer(
+                        conn, source.schema, conversation, body["message"],
+                        transit=source.transit, services=source.services,
+                    )
             except (psycopg.Error, UnresolvedInventory, InvalidDatabaseTarget):
                 return jsonify(answer=HANDOFF, handoff=True)
             if len(answer) > 1000:
