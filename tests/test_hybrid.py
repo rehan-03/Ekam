@@ -35,6 +35,7 @@ class HybridTests(unittest.TestCase):
     @patch("ekam.hybrid.model_plan",side_effect=TimeoutError)
     def test_model_outage_uses_legacy(self, model, db, previous, legacy_db):
         source = Mock()
+        source.model = 'qwen2.5:3b'
         source.schema.inventory = source.transit = source.services.schedules = None
         source.records.quantities = source.calculations.subjects = None
         source.planner.plan_inputs.return_value = {},None,{},[]

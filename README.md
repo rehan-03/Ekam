@@ -35,6 +35,17 @@ a unit rate. Ambiguous or unsupported calculations get a handoff.
 
 ## Optional hybrid planner
 
+For hosted planning, set `EKAM_AI_MODEL=gemini-3.1-flash-lite` and provide
+`GEMINI_API_KEY` in the API process environment. For local runs, keep the
+key in the ignored `.env` file and load it into the process with your usual
+secret loader. Flask CLI can load `.env` when `python-dotenv` is installed.
+Gemini receives the question, prior question for follow-ups, and limited schema
+metadata including policy topic labels. Database credentials, policy text and
+query results stay in the API process. Enable hosted planning only for sources
+whose data-sharing policy permits those inputs. Keep the API key out of Git,
+logs and container images. Gemini uses a bounded response deadline and the
+existing engine handles queries when a hosted plan is unavailable.
+
 Run Ollama on the API host with an installed local instruction model. In the
 PowerShell session that starts Flask, set the model name before connecting.
 

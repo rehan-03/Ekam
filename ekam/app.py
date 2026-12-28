@@ -55,7 +55,7 @@ class Source:
 
 
 def respond(source, conversation, message):
-    deadline = monotonic() + 18
+    deadline = monotonic() + (23 if source.model.startswith("gemini-") else 18)
     if source.planner and ACTION.search(message):
         return None
     # Preserve the richer deterministic answers for recognized specialist schemas.
